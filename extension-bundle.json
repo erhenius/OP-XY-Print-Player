@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "print_player",
+  "name": "Print Player",
+  "version": "0.1.0",
+  "sdk": "1.17",
+  "sdkCommit": "ca122f4062f08f13a3023904620a4c35ff9b4a45",
+  "extension": "extension/print_player",
+  "measurementRequiresStock": false,
+  "claims": [
+    "hook:0x8c0b5c0c",
+    "hook:0x8d4dc526",
+    "hook:0x8d4dc5b2",
+    "hook:0x8d4dc4de",
+    "hook:gui-frame-finish"
+  ],
+  "patches": [
+    {
+      "path": "integration/extension-only-collection.patch",
+      "sha256": "c8c09e189ffb04b8c93fa7fd7207ebb61eebaf0883849881bbae26ff4d5cdee9"
+    },
+    {
+      "path": "integration/print-player.patch",
+      "sha256": "034a12c786de4306dec2ba0296c30ae976cdaeddaa999c75cabc7b1c51b39878"
+    }
+  ]
+}

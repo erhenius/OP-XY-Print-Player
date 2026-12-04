@@ -1,0 +1,7 @@
+{
+  "id": "print_player",
+  "name": "Print Player",
+  "description": "Capture a complete player pass, audition and shift it, then print ordinary pattern copies on up to eight instrument tracks.",
+  "claims": [],
+  "actions": []
+}

@@ -1,0 +1,979 @@
+diff --git a/sdk/include/opxy/print_player.hpp b/sdk/include/opxy/print_player.hpp
+new file mode 100644
+index 0000000..03f669d
+--- /dev/null
++++ b/sdk/include/opxy/print_player.hpp
+@@ -0,0 +1,5 @@
++#pragma once
++namespace opxy { namespace extensions {
++// API for the package's OS 1.2.1 capture, editor and audition service.
++constexpr unsigned print_player_api = 1;
++}}
+diff --git a/sdk/platform/opxy-1.2.1/pp_delivery.cpp b/sdk/platform/opxy-1.2.1/pp_delivery.cpp
+new file mode 100644
+index 0000000..eb9d6b9
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/pp_delivery.cpp
+@@ -0,0 +1,29 @@
++// Service adapters for a collection using the stock queue and compositor.
++#include "stock.hpp"
++using namespace opxy::platform;
++using opxy::u32;
++using opxy::u8;
++extern "C" {
++bool pp_attack(const u8*,u32) __asm__("pp_attack");
++void pp_draw() __asm__("pp_draw");
++void pp_finish_frame(u32) __asm__("pp_finish_frame");
++u32 pp_attack_queue(void*,u32,const u8*,u32,u32,u32,u32) __asm__("pp_attack_queue");
++u32 pp_stock_ui_type() __asm__("pp_stock_ui_type");
++}
++void pp_finish_frame(u32 mode) {
++    pp_draw();
++    stock<void(u32)>(0x8d51f3a8)(mode);
++}
++u32 pp_attack_queue(void* queue,u32 type,const u8* packet,u32 n,u32 flags,u32 src,u32 dst) {
++    if(type==0x98 && n==8 && pp_attack(packet,n)) return 0;
++    return stock<u32(void*,u32,const u8*,u32,u32,u32,u32)>(0x11a00ec0)(queue,type,packet,n,flags,src,dst);
++}
++u32 pp_stock_ui_type() {
++    // Stock-only builds have no custom-player registry.
++    const u32 type=stock<u32()>(0x8d57efb8)();
++    if(type>=2 && type<=4)return type;
++    const u32 track=byte(kSelectedTrack);
++    stock<void(u32,u32)>(0x8d5860a8)(track,0);
++    stock<void(u32,u32)>(0x8d5861f0)(track,2);
++    return stock<u32()>(0x8d57efb8)();
++}
+diff --git a/sdk/platform/opxy-1.2.1/pp_device.cpp b/sdk/platform/opxy-1.2.1/pp_device.cpp
+new file mode 100644
+index 0000000..a2163df
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/pp_device.cpp
+@@ -0,0 +1,290 @@
++#include "pp_writer.hpp"
++#include "stock.hpp"
++#include "barrier.hpp"
++using namespace opxy::platform;
++using namespace pp;
++using opxy::u8;
++using opxy::u32;
++extern "C" bool pp_bar_busy(const void*,unsigned) __asm__("pp_bar_busy");
++extern "C" void pp_forward(const u32*) __asm__("pp_forward");
++namespace {
++void copy(void* d,const void* s,U n){__builtin_memcpy(d,s,n);}
++struct Editor {
++    void sync_writes()const{barrier();}
++    bool scene(Scene& s) const {
++        U p=word(0x840a0524);
++        if(!p || word(0x840a0528) || byte(0x860c072c) || byte(0x860c072d) ||
++           byte(kPlaying+2) || byte(kPlaying+3))return false;
++        U id=byte(p+6);if(id>=100)return false;
++        s.project=p;s.generation=word(0x840a0538);s.id=id;
++        copy(s.rows,at<const void>(p+0x98+33*id),33);copy(s.links,at<const void>(p+12),18);
++        return true;
++    }
++    bool track(unsigned t,const Scene& s,View& v) const {
++        U base=s.project+0xd7c+t*0x53f44, slot=s.rows[t],count=word(base+0x53f40);
++        if(t>=8 || !count || count>16 || slot>=count || (s.links[0]&(1u<<t)) ||
++           pp_bar_busy(at<void>(s.project),t))return false;
++        U addr=base+slot*RecordBytes;
++        if(stock<U(U)>(0x8d586014)(t)!=addr || stock<U(U)>(0x8d586800)(t)!=byte(addr))return false;
++        U rate=stock<U(U)>(0x8d586b50)(t);
++        if(rate>=16 || rate!=byte(addr+8))return false;
++        v={at<Record>(base),at<U>(base+0x53f40),word(0x840a36e0+8*rate),word(0x840a36e4+8*rate)};
++        return true;
++    }
++    bool pitch_identity(unsigned t,unsigned key)const{return stock<U(U,U)>(0x8d58c418)(t,key)==key;}
++    bool other_ref(const Scene& s,unsigned t,unsigned slot) const {
++        for(unsigned i=0;i<100;++i)if(i!=s.id && byte(s.project+0x98+33*i+t)==slot)return true;
++        return s.links[0]&(1u<<t);
++    }
++    void publish(const unsigned char* rows,unsigned mask)const {
++        stock<void(U)>(0x8d591948)(0x860c6adc);
++        stock<void(const void*)>(0x8d585b90)(rows);
++        for(unsigned t=0;t<8;++t)if(mask&(1u<<t)){
++            stock<void(U)>(0x8d587668)(t);stock<void(U,U)>(0x8d597730)(0x860c6adc,t);
++        }
++    }
++};
++using Queue=U(void*,U,const u8*,U,U,U,U);
++struct Audio {
++    void send(U type,const u8* b,U n){stock<Queue>(0x11a00ec0)(at<void>(0x841460b4),type,b,n,0,255,255);}
++    void on(unsigned t,Gate g){u8 b[8]={u8(t),g.key,0,0,0,0,g.manual,g.fifth};copy(b+2,&g.packed,4);send(0x98,b,8);}
++    void off(unsigned t,unsigned key,u8 tag){u8 b[3]={u8(t),u8(key),tag};send(0x99,b,3);}
++    void clear(unsigned t){u8 track=u8(t);send(0xa7,&track,1);}
++};
++Editor editor;
++Writer<Editor> writer;
++Audio audio;
++Audition<Audio> preview;
++History history;
++Pass shifted;
++U shift_ticks;
++Voice physical[Tracks][Pitches];
++bool ready,opened,settings,tempo,pending,system_origin;
++unsigned setting=4,listen=1,origin,scope,selected,owned,held_tracks;
++U generation,project,pressed,down[4],preview_base,elapsed,last_us,remainder;
++const char* status;
++const char* prefpath(unsigned i){return i?"/fat32/print-player-b.cfg":"/fat32/print-player-a.cfg";}
++struct Pref {u8 sig[2],seq,setting,listen,check;};
++bool file(unsigned i,Pref& p,bool write){
++    auto f=stock<void*(const char*,const char*)>(0x8fed0348)(prefpath(i),write?"wb":"rb");
++    if(!f)return false;
++    const auto n=write?stock<U(const void*,U,U,void*)>(0x8fed0780)(&p,1,sizeof p,f):
++        stock<U(void*,U,U,void*)>(0x8fed05bc)(&p,1,sizeof p,f);
++    return stock<int(void*)>(0x8fed00ae)(f)==0 && n==sizeof p;
++}
++bool pref_ok(const Pref& p){return p.sig[0]=='P' && p.sig[1]=='6' && p.setting<13 && p.listen<2 &&
++    p.check==u8(0xae^p.seq^p.setting^p.listen);}
++unsigned pref_slot,seq;
++void load_prefs(){
++    Pref a{},b{};bool va=file(0,a,false)&&pref_ok(a),vb=file(1,b,false)&&pref_ok(b);
++    if(!va&&!vb)return;
++    pref_slot=vb && (!va || (u8(b.seq-a.seq)>0 && u8(b.seq-a.seq)<128));
++    const auto& p=pref_slot?b:a;setting=p.setting;listen=p.listen;seq=p.seq;
++}
++bool save(unsigned s,unsigned l){
++    Pref p={{'P','6'},u8(seq+1),u8(s),u8(l),0},read{};
++    p.check=u8(0xae^p.seq^p.setting^p.listen);
++    if(!file(!pref_slot,p,true)||!file(!pref_slot,read,false)||differs(&p,&read,sizeof p))return false;
++    pref_slot=!pref_slot;seq=p.seq;setting=s;listen=l;history.init(setting,listen);return true;
++}
++bool playing(){return byte(kPlaying)||byte(kPlaying+1);}
++U micros(){uint64_t time=0;stock<void(uint64_t*)>(0x8d5be3a0)(&time);return U(time);}
++// The stock getter initializes a controller when the five-entry stack is
++// empty. Drawing the preferences footer must only observe the current page.
++bool system_page(){
++    constexpr U stack=0x0801ed24;
++    const U depth=word(stack+0x14);
++    if(!depth || depth>5)return false;
++    const U obj=word(stack+4*(depth-1));
++    if(!obj)return false;
++    const U table=word(obj);
++    return table && word(table+0x18)==0x8c09cbf4;
++}
++unsigned tracks(){return mask(scope,origin,selected);}
++const Pass* panel_take(){
++    const Pass* raw=history.take();
++    return raw && shift_ticks ? &shifted : raw;
++}
++void set_shift(U offset){
++    const Pass* raw=history.take();
++    if(!raw || shift_ticks==offset)return;
++    const bool auditioning=preview.playing;
++    if(auditioning)preview.stop(audio);
++    if(offset)rotate_pass(*raw,offset,shifted);
++    shift_ticks=offset;
++    if(auditioning){
++        preview.start(audio,tracks());
++        preview.update(audio,*panel_take(),elapsed);
++    }
++}
++void silence(unsigned m,bool restore){
++    for(unsigned t=0;t<8;++t)if(m&(1u<<t))for(unsigned k=0;k<128;++k)
++        if(physical[t][k].held){
++            const Gate& gate=physical[t][k].gate;
++            if(!restore)audio.off(t,k,gate.manual);
++            else if(gate.manual)audio.on(t,gate);
++        }
++}
++void stop_audition(bool restore){
++    if(!preview.playing)return;
++    U lanes=preview.tracks;
++    preview.stop(audio);
++    for(unsigned t=0;t<Tracks;++t)if(lanes&(1u<<t))audio.clear(t);
++    if(restore)silence(lanes,true);
++}
++void close(){stop_audition(true);opened=settings=system_origin=false;history.pinned=-1;status=nullptr;}
++void sync(){
++    if(!ready)return;
++    const U p=word(0x840a0524),g=word(0x840a0538);
++    if(p!=project || g!=generation || word(0x840a0528)){
++        stop_audition(false);__builtin_memset(physical,0,sizeof physical);opened=settings=pending=false;
++        writer.undo_mask=writer.pinned=0;history.init(setting,listen);project=p;generation=g;
++    }
++    if(!p || word(0x840a0528))return;
++    U tick=word(kTicks96);
++    history.clock(!playing() && !due(tick,history.position)?history.position:tick,playing());
++}
++void start_preview(){
++    if(preview.playing){stop_audition(true);return;}
++    const auto* pass=panel_take();const unsigned m=tracks();
++    if(!pass||!m){status="No pass or tracks";return;}
++    for(unsigned t=0;t<8;++t)if((m&(1u<<t))&&pass->lanes[t].lost){status="Pass overflow";return;}
++    silence(m,false);preview.start(audio,m);const U now=word(kTicks96);
++    elapsed=playing()?now%pass->length:0;preview_base=now-elapsed;
++    remainder=0;last_us=micros();preview.update(audio,*pass,elapsed);
++}
++void hold(U now){
++    if(!pending || U(now-pressed)<1000000)return;
++    pending=false;if(opened){close();return;}
++    scope=0;selected=1u<<origin;shift_ticks=0;opened=true;settings=system_origin;status=nullptr;
++}
++void action(unsigned k){
++    if(settings){
++        if(k==3){if(system_origin)close();else settings=false;return;}
++        unsigned s=setting,l=listen;
++        if(k==0)l=!l;
++        if(k==1&&s)s--;
++        if(k==2&&s<12)s++;
++        if(s!=setting||l!=listen){if(!save(s,l))status="Save failed";else status=nullptr;}
++        return;
++    }
++    if(k==0){stop_audition(true);scope=(scope+1)%3;}
++    if(k==1){
++        stop_audition(true);
++        if(shift_held()){if(writer.undo(editor))close();else status="Undo unavailable";}
++        else {settings=true;status=nullptr;}
++    }
++    if(k==2)start_preview();
++    if(k==3){stop_audition(true);status=writer.write(editor,panel_take(),tracks());if(!status){
++        close();stock<void(const char*,U,U,U)>(0x8d549168)("Patterns printed",1,0,0x3f000000);}}
++}
++}
++extern "C" {
++void pp_update() __asm__("pp_update");
++void pp_stopped() __asm__("pp_stopped");
++void pp_observe(U,const U*,const U*) __asm__("pp_observe");
++bool pp_key(const U*,bool) __asm__("pp_key");
++bool pp_attack(const u8*,U) __asm__("pp_attack");
++U pp_release_queue(void*,U,const u8*,U,U,U,U) __asm__("pp_release_queue");
++U pp_clear_queue(void*,U,const u8*,U,U,U,U) __asm__("pp_clear_queue");
++void pp_draw() __asm__("pp_draw");
++bool pp_system_page() __asm__("pp_system_page");
++}
++bool pp_system_page(){return system_page();}
++void pp_observe(U,const U*,const U*){} // Keep existing wrappers' tail forwarding.
++bool pp_key(const U* e,bool eligible){
++    const unsigned k=e[0];bool press=e[1]!=0;
++    if(!ready && !(k==1 && press && eligible))return false;
++    if(k==1){
++        if(press){
++            if(tempo)return true;
++            if(!opened&&!eligible)return false;
++            pp_update(); // Initialize and observe project changes before arming the hold.
++            if(!opened)system_origin=system_page();
++            tempo=pending=true;pressed=micros();copy(down,e,sizeof down);
++            if(!opened&&!system_origin){origin=byte(kSelectedTrack);if(origin>=8){tempo=pending=false;return false;}
++                if(history.pin())writer.pin(editor);}
++            return true;
++        }
++        if(!tempo)return false;
++        hold(micros());tempo=false;
++        if(pending){pending=false;if(!opened)history.pinned=-1;pp_forward(down);return false;}
++        return true;
++    }
++    if(pending && press && !(k>=26&&k<=49)){pending=tempo=false;pp_forward(down);if(!opened)history.pinned=-1;}
++    if(k>=14 && k<=21){
++        unsigned bit=1u<<(k-14);
++        if(held_tracks&bit){if(!press)held_tracks&=~bit;return true;}
++        if(opened&&press){held_tracks|=bit;if(scope==2&&!settings){stop_audition(true);selected^=bit;}return true;}
++    }
++    if(k>=6&&k<=13){
++        U bit=1u<<(k-6);
++        if(owned&bit){if(!press)owned&=~bit;return true;}
++        if(opened&&press){
++            owned|=bit;
++            if(k<10)action(k-6);
++            if(k==11 && !settings)set_shift(0); // K2 click restores captured timing.
++            return true;
++        }
++    }
++    return false;
++}
++bool pp_attack(const u8* p,U n){
++    if(!ready||!p||n<8||p[0]>=8||p[1]>=128||p[2]>127)return false;
++    sync();unsigned t=p[0],k=p[1];Gate g={u8(k),p[2],p[6],p[7],0};copy(&g.packed,p+2,4);
++    if(g.velocity){physical[t][k].held=true;physical[t][k].gate=g;history.attack(t,g);}
++    else{physical[t][k].held=false;history.release(t,k);}
++    return preview.playing && (preview.tracks&(1u<<t));
++}
++U pp_release_queue(void* q,U type,const u8* p,U n,U flags,U src,U dst){
++    if(ready&&type==0x99&&n==3&&p&&p[0]<8&&p[1]<128){
++        sync();physical[p[0]][p[1]].held=false;history.release(p[0],p[1],p[2]);
++        if(preview.playing&&(preview.tracks&(1u<<p[0])))return 0;
++    }
++    return stock<Queue>(0x11a00ec0)(q,type,p,n,flags,src,dst);
++}
++U pp_clear_queue(void* q,U type,const u8* p,U n,U flags,U src,U dst){
++    if(ready&&type==0xa7&&n==1&&p&&p[0]<8){
++        sync();for(unsigned k=0;k<128;++k){physical[p[0]][k].held=false;history.release(p[0],k);}
++        if(preview.playing && (preview.tracks&(1u<<p[0])))stop_audition(true);
++    }
++    return stock<Queue>(0x11a00ec0)(q,type,p,n,flags,src,dst);
++}
++void pp_stopped(){if(ready){sync();stop_audition(false);__builtin_memset(physical,0,sizeof physical);}}
++void pp_update(){
++    if(!ready){load_prefs();history.init(setting,listen);ready=true;}
++    sync();U now=micros();hold(now);
++    if(opened && (system_origin ? !system_page() : (word(kScreen)!=0 || byte(kSelectedTrack)!=origin))){close();return;}
++    if(!preview.playing)return;
++    const Pass* pass=panel_take();
++    if(!pass){stop_audition(true);return;}
++    if(playing())elapsed=word(kTicks96)-preview_base;
++    else{
++        U delta=now-last_us,bpm=audio_bpm_x10();
++        if(!bpm)bpm=project_bpm_x10();
++        // 96 ticks per quarter, microseconds and tenths of BPM give /6250000.
++        // At the maximum supported tempo one second fits in a 32-bit product.
++        if(!bpm || delta>1000000){stop_audition(true);return;}
++        U small=delta*bpm+remainder;elapsed+=small/6250000;remainder=small%6250000;
++    }
++    last_us=now;preview.update(audio,*pass,elapsed);
++}
++#include "pp_display.inc"
++
++extern "C" void pp_stock_turn(U,const int*) __asm__("pp_stock_turn");
++extern "C" void pp_turn(U,const int*) __asm__("pp_turn");
++void pp_turn(U knob,const int* event){
++    if(!opened || knob>=4 || !event){pp_stock_turn(knob,event);return;}
++    const int delta=event[1];if(!delta)return;
++    if(settings){
++        unsigned s=setting,l=listen;
++        if(knob==0)l=delta>0;
++        if(knob==1)s=delta < -int(s)?0:delta>int(12-s)?12:U(int(s)+delta);
++        if((s!=setting||l!=listen)&&!save(s,l))status="Save failed";
++    }else if(knob==0){
++        stop_audition(true);
++        scope=delta < -int(scope)?0:delta>int(2-scope)?2:U(int(scope)+delta);
++    }else if(knob==1 && history.take()){
++        set_shift(grid_offset(*history.take(),tracks(),shift_ticks,delta));
++    }
++}
+diff --git a/sdk/platform/opxy-1.2.1/pp_display.inc b/sdk/platform/opxy-1.2.1/pp_display.inc
+new file mode 100644
+index 0000000..33a935e
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/pp_display.inc
+@@ -0,0 +1,99 @@
++namespace {
++const U dark=0xff121212,cell=0xff232323,rule=0xff484848,grey=0xffaaaaaa,white=0xffeeeeee;
++void line(int a,int b,int y,U ink){
++    if(y<0||y>=220||a>b||a>=480||b<0)return;
++    int start[2]={(a<0?0:a)*1024,y*1024},end[2]={(b>479?479:b)*1024,y*1024};
++    stock<void(int*,int*,const U*)>(0x8d51f97e)(start,end,&ink);
++}
++void rect(int x,int y,int w,int h,U c){for(int i=0;i<h;++i)line(x,x+w-1,y+i,c);}
++const u8 letters[][5]={
++{62,81,73,69,62},{0,66,127,64,0},{66,97,81,73,70},{33,65,69,75,49},
++{24,20,18,127,16},{39,69,69,69,57},{60,74,73,73,48},{1,113,9,5,3},
++{54,73,73,73,54},{6,73,73,41,30},{126,17,17,17,126},{127,73,73,73,54},
++{62,65,65,65,34},{127,65,65,34,28},{127,73,73,73,65},{127,9,9,9,1},
++{62,65,73,73,122},{127,8,8,8,127},{0,65,127,65,0},{32,64,65,63,1},
++{127,8,20,34,65},{127,64,64,64,64},{127,2,12,2,127},{127,4,8,16,127},
++{62,65,65,65,62},{127,9,9,9,6},{62,65,81,33,94},{127,9,25,41,70},
++{38,73,73,73,50},{1,1,127,1,1},{63,64,64,64,63},{31,32,64,32,31},
++{63,64,56,64,63},{99,20,8,20,99},{7,8,112,8,7},{97,81,73,69,67},
++{32,16,8,4,2},{8,8,8,8,8},{0,0,0,0,0}};
++void text(int x,int y,const char* s,U ink,int scale=1){
++    for(;*s;++s,x+=6*scale){
++        char c=*s;if(c>='a'&&c<='z')c-='a'-'A';
++        unsigned id=c>='0'&&c<='9'?c-'0':c>='A'&&c<='Z'?c-'A'+10:c=='/'?36:c=='-'?37:38;
++        for(int row=0;row<7;++row)for(int col=0;col<5;){
++            if(!(letters[id][col]&(1<<row))){++col;continue;}
++            int first=col++;while(col<5&&(letters[id][col]&(1<<row)))++col;
++            rect(x+first*scale,y+row*scale,(col-first)*scale,scale,ink);
++        }
++    }
++}
++const char* labels[]={"1/4","1/2","3/4","1","2","3","4","5","6","7","8","12","16"};
++void draw_shift(const Pass* pass){
++    text(138,49,"K2 SHIFT 1/16",grey);
++    if(!pass || !shift_ticks){text(138,66,"RAW",white);return;}
++    int amount=int(shift_ticks);
++    if(shift_ticks>pass->length/2)amount-=int(pass->length);
++    char value[8]={};
++    int pos=6;
++    unsigned n=unsigned(amount<0?-amount:amount);
++    do{value[--pos]=char('0'+n%10);n/=10;}while(n);
++    if(amount<0)value[--pos]='-';
++    text(138,66,value+pos,white);
++    text(138+(6-pos)*6+5,66,"TICKS",grey);
++}
++}
++void pp_draw(){
++    if((pending || opened) && !playing())pp_update();
++    if(!opened){
++        if(ready && system_page()){
++            rect(288,198,177,17,dark);
++            text(292,203,"PRINT PLAYER / HOLD TEMPO",white);
++        }
++        return;
++    }
++    rect(0,0,480,220,dark);text(20,12,"PRINT PLAYER",white,2);
++    text(357,17,settings?"SETTINGS":"INSTRUMENT",grey);line(20,459,38,rule);
++    if(settings){
++        text(24,56,"Capture",white,2);text(378,56,listen?"ON":"OFF",white,2);
++        line(20,459,85,rule);text(24,99,"Pass size",white,2);text(364,99,labels[setting],white,2);
++        text(407,105,"BARS",grey);text(24,152,"Global for all eight tracks",grey);
++        text(20,201,"CAPTURE",white);text(130,201,"SHORTER",grey);text(250,201,"LONGER",grey);text(385,201,"BACK",white);
++    }else{
++        const char* scopes[]={"CURRENT","ALL","SELECTED"};
++        text(20,49,"SCOPE",grey);text(20,64,scopes[scope],white,2);
++        for(unsigned t=0;t<8;++t){int x=222+int(t)*30;bool active=tracks()&(1u<<t);
++            rect(x,53,25,21,active?white:cell);char s[]={char('1'+t),0};text(x+10,60,s,active?dark:grey);}
++        line(20,459,86,rule);const Pass* p=panel_take();draw_shift(p);
++        if(p){
++            unsigned columns=p->length/(Quarter/4);
++            if(columns>64)columns/=4;
++            for(unsigned i=0;i<columns;++i){
++                int left=i*432/columns,right=(i+1)*432/columns;
++                rect(20+left,102,right-left-1,64,i%2?cell:0xff1a1a1a);
++            }
++            unsigned lo=127,hi=0;
++            for(unsigned t=0;t<8;++t)if(tracks()&(1u<<t))
++                for(unsigned i=0;i<p->lanes[t].count;++i){const auto& n=p->lanes[t].notes[i];if(n.length){
++                    if(n.gate.key<lo)lo=n.gate.key;
++                    if(n.gate.key>hi)hi=n.gate.key;}}
++            for(unsigned t=0;t<8;++t)if(tracks()&(1u<<t))for(unsigned i=0;i<p->lanes[t].count;++i){
++                const auto& n=p->lanes[t].notes[i];if(!n.length)continue;
++                int left=n.start*432/p->length;
++                const U end=n.start+n.length;
++                int right=(end>p->length?p->length:end)*432/p->length;
++                int y=lo==hi?133:105+(hi-n.gate.key)*54/(hi-lo);
++                U ink=t==origin?white:grey;
++                rect(20+left,y,right>left?right-left:1,3,ink);
++                if(end>p->length){
++                    int tail=(end-p->length)*432/p->length;
++                    rect(20,y,tail?tail:1,3,ink);
++                }
++            }
++            if(preview.playing)rect(20+preview.phase*432/p->length,102,1,64,0xffe53640);
++        }else text(24,130,"First pass incomplete",grey,2);
++        text(20,201,"SCOPE",white);text(130,201,shift_held()?"UNDO":"SETTINGS",grey);text(250,201,preview.playing?"STOP":"AUDITION",grey);
++        text(385,201,"PRINT",white);
++    }
++    line(20,459,190,rule);if(status)text(24,174,status,white);
++}
+diff --git a/sdk/platform/opxy-1.2.1/pp_engine.hpp b/sdk/platform/opxy-1.2.1/pp_engine.hpp
+new file mode 100644
+index 0000000..cf8b8c6
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/pp_engine.hpp
+@@ -0,0 +1,197 @@
++#pragma once
++#include <stdint.h>
++namespace pp {
++using U = uint32_t;
++enum { Tracks=8, Pitches=128, Capacity=120, Quarter=96 };
++static const unsigned char sizes[]={1,2,3,4,8,12,16,20,24,28,32,48,64};
++struct Gate {
++    unsigned char key, velocity, manual, fifth;
++    U packed;
++};
++struct Note { U start,length; Gate gate; unsigned char release_tag; };
++struct Lane { Note notes[Capacity]; unsigned count; bool lost; };
++struct Pass { Lane lanes[Tracks]; U start,length; bool valid; };
++struct Voice { Gate gate; bool held; int slot; };
++inline bool due(U now,U then) { return U(now-then)<0x80000000u; }
++class History {
++public:
++    // Static zero initialization, including the input and audition voice tables.
++    Pass banks[3];
++    Voice voices[Tracks][Pitches];
++    U position, span;
++    int writing,last,pinned;
++    bool running,enabled;
++    void init(unsigned setting,bool listen) {
++        span=Quarter*sizes[setting]; enabled=listen; running=false;
++        writing=last=pinned=-1; position=0; __builtin_memset(voices,0,sizeof voices);
++    }
++    void append(unsigned t, Voice& voice, U at) {
++        auto& lane=banks[writing].lanes[t];
++        if(lane.count==Capacity) {lane.lost=true;voice.slot=-1;return;}
++        voice.slot=int(lane.count++);
++        lane.notes[voice.slot]={at,0,voice.gate,voice.gate.manual};
++    }
++    void begin(U at,bool complete) {
++        int i=0;
++        while(i==pinned || i==last) ++i;
++        writing=i;
++        auto& p=banks[i];p.start=at;p.length=span;p.valid=complete;
++        for(unsigned t=0;t<Tracks;++t) {
++            auto& lane=p.lanes[t];lane.count=0;lane.lost=false;
++            for(auto& v:voices[t]) if(v.held) append(t,v,0);
++        }
++    }
++    void boundary(U at) {
++        for(unsigned t=0;t<Tracks;++t) for(const auto& v:voices[t]) if(v.held && v.slot>=0) {
++            auto& n=banks[writing].lanes[t].notes[v.slot]; n.length=span-n.start;
++        }
++        if(banks[writing].valid) last=writing;
++        begin(at,true);
++    }
++    void clock(U tick,bool play) {
++        if(!enabled) return;
++        if(!running && !play) return;
++        if(!running || !due(tick,position)) {
++            if(!play) {running=false;return;}
++            __builtin_memset(voices,0,sizeof voices);
++            last=-1; begin(tick-tick%span,tick%span==0);
++        }
++        running=true;position=tick;
++        U distance=tick-banks[writing].start;
++        if(distance>=span*2) {begin(tick-tick%span-span,true); boundary(tick-tick%span);}
++        else if(distance>=span) boundary(banks[writing].start+span);
++        if(!play) {running=false;writing=-1;__builtin_memset(voices,0,sizeof voices);}
++    }
++    void release(unsigned t,unsigned key,int tag=-1) {
++        if(t>=Tracks || key>=Pitches || !running) return;
++        auto& v=voices[t][key]; if(!v.held)return;
++        if(v.slot>=0) {
++            auto& n=banks[writing].lanes[t].notes[v.slot];
++            // A release at the left boundary leaves no note in this pass.
++            n.length=position-banks[writing].start-n.start;
++            if(tag>=0)n.release_tag=static_cast<unsigned char>(tag);
++        }
++        v.held=false;
++    }
++    void attack(unsigned t,Gate g) {
++        if(!running || t>=Tracks || g.key>=Pitches || !g.velocity)return;
++        release(t,g.key);auto& v=voices[t][g.key];v.held=true;v.gate=g;
++        append(t,v,position-banks[writing].start);
++    }
++    const Pass* pin(){pinned=last;return take();}
++    const Pass* take() const{return pinned<0?nullptr:&banks[pinned];}
++};
++inline unsigned char mask(unsigned scope,unsigned origin,unsigned selected) {
++    return scope==1?255u:scope==2?selected:1u<<origin;
++}
++// Apply one circular offset to the frozen pass. The cut between the two
++// ranges rotates the sorted note list and preserves the order of chords.
++inline void rotate_pass(const Pass& source,U offset,Pass& result){
++    result.length=source.length;result.start=source.start;result.valid=source.valid;
++    for(unsigned t=0;t<Tracks;++t){
++        const Lane& in=source.lanes[t];
++        Lane& out=result.lanes[t];out.count=in.count;out.lost=in.lost;
++        unsigned cut=0;
++        while(cut<in.count && in.notes[cut].start<source.length-offset)++cut;
++        unsigned read=cut;
++        for(unsigned i=0;i<in.count;++i){
++            if(read==in.count)read=0;
++            out.notes[i]=in.notes[read++];
++            out.notes[i].start+=offset;
++            if(out.notes[i].start>=source.length)out.notes[i].start-=source.length;
++        }
++    }
++}
++inline U grid_offset(const Pass& source,unsigned tracks,U offset,int detents){
++    constexpr int grid=Quarter/4;
++    U anchor=source.length;
++    for(unsigned t=0;t<Tracks;++t)if(tracks&(1u<<t)){
++        const Lane& lane=source.lanes[t];
++        for(unsigned i=0;i<lane.count;++i)if(lane.notes[i].length){
++            if(lane.notes[i].start<anchor)anchor=lane.notes[i].start;
++            break;
++        }
++    }
++    if(anchor==source.length || !detents)return offset;
++    const int span=int(source.length);
++    const int position=int((anchor+offset)%source.length);
++    const int fraction=position%grid;
++    int correction=0;
++    if(fraction){
++        correction=-fraction;
++        if(fraction>grid/2 || (fraction==grid/2 && detents>0))correction+=grid;
++        detents+=detents>0?-1:1;
++    }
++    const int delta=(detents%(span/grid))*grid+correction;
++    return U((int(offset)+delta+span)%span);
++}
++// Visit sounding intervals at the audition cursor. Retriggers with identical
++// pitch are distinguished by note index and pass iteration.
++template<class Sink> struct Audition {
++    const Note* active[Tracks][Pitches]; U cycle,phase,previous; unsigned tracks; bool playing,first;
++    U ends[Tracks][Pitches];
++    void release(Sink& sink,unsigned t,unsigned k) {
++        const Note*& note=active[t][k];
++        if(note){sink.off(t,k,note->release_tag);note=nullptr;}
++    }
++    void sound(Sink& sink,unsigned t,const Note& note,U end) {
++        release(sink,t,note.gate.key);
++        active[t][note.gate.key]=&note;
++        ends[t][note.gate.key]=end;
++        sink.on(t,note.gate);
++    }
++    void stop(Sink& sink) {
++        if(playing) for(unsigned t=0;t<Tracks;++t) for(unsigned k=0;k<Pitches;++k)
++            release(sink,t,k);
++        playing=false;
++    }
++    void start(Sink& sink,unsigned selected){
++        stop(sink);__builtin_memset(active,0,sizeof active);
++        playing=first=true;tracks=selected;cycle=phase=previous=0;
++    }
++    void enter(Sink& sink,const Pass& pass,U at,U elapsed) {
++        for(unsigned t=0;t<Tracks;++t)if(tracks&(1u<<t)){
++            const Lane& lane=pass.lanes[t];
++            // Enter any tail reaching this cursor from the preceding cycle.
++            for(unsigned i=0;i<lane.count;++i){
++                const Note& n=lane.notes[i];
++                const U end=n.start+n.length;
++                if(end>pass.length+at)sound(sink,t,n,elapsed+end-pass.length-at);
++            }
++            for(unsigned i=0;i<lane.count;++i){
++                const Note& n=lane.notes[i];
++                if(at<n.start || at-n.start>=n.length)continue;
++                sound(sink,t,n,elapsed+n.start+n.length-at);
++            }
++        }
++    }
++    void release_to(Sink& sink,unsigned t,U at){
++        for(unsigned k=0;k<Pitches;++k)if(active[t][k]){
++            if(due(at,ends[t][k]))release(sink,t,k);
++        }
++    }
++    void interval(Sink& sink,const Pass& pass,U begin,U end,U base){
++        for(unsigned t=0;t<Tracks;++t)if(tracks&(1u<<t)){
++            const auto& lane=pass.lanes[t];
++            for(unsigned i=0;i<lane.count;++i){
++                const auto& n=lane.notes[i];
++                if(!n.length || n.start<begin || n.start>end)continue;
++                release_to(sink,t,base+n.start);
++                sound(sink,t,n,base+n.start+n.length);
++            }
++            release_to(sink,t,base+end);
++        }
++    }
++    void update(Sink& sink,const Pass& pass,U elapsed) {
++        if(!playing)return;
++        const U turn=elapsed/pass.length, at=elapsed%pass.length;
++        if(first || elapsed<previous || elapsed-previous>pass.length){
++            unsigned selection=tracks;start(sink,selection);enter(sink,pass,at,elapsed); first=false;
++        }else if(turn!=cycle){
++            interval(sink,pass,phase+1,pass.length,previous-phase);
++            interval(sink,pass,0,at,elapsed-at);
++        }else if(at!=phase)interval(sink,pass,phase+1,at,elapsed-at);
++        previous=elapsed;phase=at;cycle=turn;
++    }
++};
++}
+diff --git a/sdk/platform/opxy-1.2.1/pp_stock_bank.cpp b/sdk/platform/opxy-1.2.1/pp_stock_bank.cpp
+new file mode 100644
+index 0000000..50ac9f4
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/pp_stock_bank.cpp
+@@ -0,0 +1,3 @@
++// The stock pattern bank has no BAR overflow owner.
++extern "C" bool pp_bar_busy(const void*,unsigned) __asm__("pp_bar_busy");
++bool pp_bar_busy(const void*,unsigned track) { return track>=8; }
+diff --git a/sdk/platform/opxy-1.2.1/pp_turn.s b/sdk/platform/opxy-1.2.1/pp_turn.s
+new file mode 100644
+index 0000000..90c532a
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/pp_turn.s
+@@ -0,0 +1,11 @@
++.section .text
++.align 2
++.global pp_stock_turn
++.type pp_stock_turn, STT_FUNC
++pp_stock_turn:
++    LINK 0;
++    [--SP] = (R7:5);
++    SP += -12;
++    P0.H = 0x8c0b; P0.L = 0x5c14;
++    JUMP (P0);
++.size pp_stock_turn, .-pp_stock_turn
+diff --git a/sdk/platform/opxy-1.2.1/pp_writer.hpp b/sdk/platform/opxy-1.2.1/pp_writer.hpp
+new file mode 100644
+index 0000000..63e5616
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/pp_writer.hpp
+@@ -0,0 +1,122 @@
++#pragma once
++#include "pp_engine.hpp"
++#include "note_container.hpp"
++namespace pp {
++namespace notes=opxy::platform::notes;
++constexpr unsigned RecordBytes=0x53f4, SceneBytes=33, MaxSlots=16, NotesOffset=0x457c;
++struct Record { alignas(4) unsigned char b[RecordBytes]; };
++struct Scene { U project,generation;unsigned id; unsigned char rows[SceneBytes],links[18]; };
++inline bool differs(const void* a,const void* b,unsigned bytes){
++    auto* x=static_cast<const unsigned char*>(a);
++    auto* y=static_cast<const unsigned char*>(b);
++    for(unsigned i=0;i<bytes;++i)if(x[i]!=y[i])return true;
++    return false;
++}
++inline bool same(const Scene&a,const Scene&b) {
++    return a.project==b.project && a.generation==b.generation && a.id==b.id &&
++        !differs(a.rows,b.rows,SceneBytes) && !differs(a.links,b.links,sizeof a.links);
++}
++struct View { Record* records; U* count; U num,den; };
++inline bool scale(U tick,U num,U den,U& out) {
++    if(!num || num>1024 || !den || den>1024 || tick>16*384) return false;
++    U product=tick*20*num;
++    out=product/den;return product%den==0;
++}
++inline bool encode(const Lane& l,U span,const View& v, notes::Container& output,U& steps) {
++    U size;
++    if(l.lost || l.count>Capacity || !scale(span,v.num,v.den,size) || !size ||
++       size%480 || size>128*480)return false;
++    steps=size/480;
++    __builtin_memset(&output,0,sizeof output);
++    unsigned count=0;
++    for(unsigned i=0;i<l.count;++i){
++        const auto& n=l.notes[i];
++        if(!n.length)continue;
++        U start,len;
++        if(n.start>=span || n.length>span || !scale(n.start,v.num,v.den,start) ||
++           !scale(n.length,v.num,v.den,len) || !len)return false;
++        output.slots[count++].note={int(start),len,n.gate.key,n.gate.velocity,0,0};
++    }
++    output.count=count;output.head=count?0:-1;output.tail=int(count)-1;
++    output.free=count==Capacity?-1:int(count);
++    for(unsigned i=0;i<Capacity;++i){
++        output.slots[i].previous=i<count?int(i)-1:-1;
++        output.slots[i].next=i+1==count || i+1==Capacity?-1:int(i+1);
++    }
++    return true;
++}
++template<class Editor> struct Writer {
++    Record sources[Tracks], copies[Tracks];
++    notes::Container staged[Tracks];
++    Scene before,after,undo_before;
++    U counts[Tracks], steps[Tracks], pinned, undo_mask;
++    static bool valid(const View& v,unsigned slot) {
++        return v.records && v.count && *v.count<=MaxSlots && slot<*v.count;
++    }
++    void pin(Editor& e) {
++        pinned=0;
++        if(!e.scene(before))return;
++        for(unsigned t=0;t<Tracks;++t){
++            View v{}; const unsigned slot=before.rows[t];
++            if(!e.track(t,before,v) || !valid(v,slot) || *v.count>=MaxSlots)continue;
++            const auto& src=v.records[slot];
++            notes::Container check;
++            __builtin_memcpy(&check,src.b+NotesOffset,sizeof check);
++            if(!notes::clearable(check))continue;
++            counts[t]=*v.count;sources[t]=src;pinned|=1u<<t;
++        }
++    }
++    const char* write(Editor& e,const Pass* pass,unsigned mask) {
++        if(!pass)return "First pass incomplete";
++        if(!mask)return "Select tracks";
++        Scene now{};
++        if(!e.scene(now) || !same(before,now))return "Scene changed";
++        if((mask&pinned)!=mask)return "No free or eligible slot";
++        View views[Tracks]{};
++        bool any_notes=false;
++        for(unsigned t=0;t<Tracks;++t) if(mask&(1u<<t)){
++            auto& v=views[t];const unsigned slot=now.rows[t];
++            if(!e.track(t,now,v) || !valid(v,slot) || *v.count!=counts[t] ||
++               differs(&sources[t],v.records+slot,RecordBytes))return "Pattern changed";
++            for(unsigned i=0;i<pass->lanes[t].count;++i) {
++                unsigned k=pass->lanes[t].notes[i].gate.key;
++                if(!e.pitch_identity(t,k))return "Track transpose active";
++            }
++            if(!encode(pass->lanes[t],pass->length,v,staged[t],steps[t]))return "Pass exceeds pattern format";
++            if(staged[t].count)any_notes=true;
++        }
++        if(!any_notes)return "Selected pass is empty";
++        // All error exits precede the first mutation. Targets remain hidden
++        // until all copies are present and their track counts are published.
++        undo_before=now;
++        for(unsigned t=0;t<Tracks;++t) if(mask&(1u<<t)){
++            auto& record=views[t].records[counts[t]];
++            record=sources[t];record.b[0]=steps[t];record.b[0x14]&=~8u;
++            // Stock stores player enable at +0x30 and the editor's player type
++            // at +0x34. Bypass the generator while keeping its page and settings.
++            record.b[0x30]=0;
++            __builtin_memcpy(record.b+NotesOffset,&staged[t],sizeof staged[t]);
++            now.rows[t]=counts[t];
++        }
++        e.sync_writes();
++        for(unsigned t=0;t<Tracks;++t) if(mask&(1u<<t))++*views[t].count;
++        e.sync_writes();
++        e.publish(now.rows,mask);
++        for(unsigned t=0;t<Tracks;++t)if(mask&(1u<<t))copies[t]=views[t].records[counts[t]];
++        undo_mask=e.scene(after)?mask:0;pinned=0;
++        return nullptr;
++    }
++    bool undo(Editor& e) {
++        Scene now{};View views[Tracks]{};
++        if(!undo_mask || !e.scene(now) || !same(now,after))return false;
++        for(unsigned t=0;t<Tracks;++t)if(undo_mask&(1u<<t)){
++            auto& v=views[t];const unsigned slot=now.rows[t];
++            if(!e.track(t,now,v) || !valid(v,slot) || *v.count!=slot+1 ||
++               e.other_ref(now,t,slot) || differs(&copies[t],v.records+slot,RecordBytes))return false;
++        }
++        e.publish(undo_before.rows,undo_mask);
++        for(unsigned t=0;t<Tracks;++t)if(undo_mask&(1u<<t))--*views[t].count;
++        pinned=undo_mask=0;return true;
++    }
++};
++}
+diff --git a/tests/test_pipeline.py b/tests/test_pipeline.py
+index c71ffcc..aca2ddc 100644
+--- a/tests/test_pipeline.py
++++ b/tests/test_pipeline.py
+@@ -102,7 +102,9 @@ class Services(unittest.TestCase):
+         # sends, a padMix kit's step locks or a synth's Shift row, and no extension a
+         # Drumline page: those services stay off. None includes the sample kernel's
+         # header, so no unit tied to a header is linked either.
+-        units = [u for u in native.SDK_UNITS if u not in native.UNIT_HEADERS]
++        # This fixture has no Print Player extension. Its private service is optional.
++        units = [u for u in native.SDK_UNITS if u not in native.UNIT_HEADERS
++                 and native.UNIT_SERVICES.get(u) != 'print_player']
+         self.assertIn('sample_kernel', native.SDK_UNITS)
+         self.assertNotIn('sample_kernel', units)
+         self.assertEqual(steps(machines), [u for u in units if native.UNIT_SERVICES.get(u) not in
+diff --git a/tooling/native.py b/tooling/native.py
+index 4f7fac2..ee0eb15 100644
+--- a/tooling/native.py
++++ b/tooling/native.py
+@@ -317,7 +317,7 @@ def service_users(machines):
+     settings extensions link none), the capabilities they declare ('master_filter',
+     'drumline_page') and the registry capabilities its extensions declare."""
+     users = [m.kind for m in machines] + (['extension'] if linked_extensions(machines) else [])
+-    return (users + ['trackControl' for m in machines if track_control(m)] +
++    return (users + [e.id for e in extensions_of(machines) if e.id == 'print_player'] + ['trackControl' for m in machines if track_control(m)] +
+             ['auxTrack' for m in machines if track_control(m) and track_control(m).get('aux')] +
+             ['hidePages' for m in machines if 'hidePages' in m.definition] +
+             ['padMix' for m in machines if pad_mix(m)] +
+@@ -582,6 +582,23 @@ def compile_collection(directory, toolchain, compiler, profile, machines, defini
+         folder = obj.parent
+         folder.mkdir(exist_ok=True)
+         if m is None:
++            if any(e.id == 'print_player' for e in extensions_of(machines)):
++                from . import print_player_units
++                if step in print_player_units.EDITS:
++                    return cxx(str(print_player_units.source(ROOT / TEMPLATES, folder, step)), obj)
++                if step == 'pp_stock_bank' and 'bar_dense_probe' in SDK_UNITS and any(
++                        e.id == 'bar_controls' for e in extensions_of(machines)):
++                    # The selected BAR unit owns pp_bar_busy. Compile an empty fallback.
++                    empty = folder / 'pp_stock_bank_empty.cpp'
++                    empty.write_text('// BAR supplies the bank ownership query.\n')
++                    return cxx(str(empty), obj)
++                if step == 'pp_turn':
++                    assemble_unit(ROOT / TEMPLATES / 'pp_turn.s', obj)
++                    raw = folder / 'pp_turn.text'
++                    execute([tools['objcopy'], '-O', 'binary', '-j', '.text', obj, raw])
++                    hook = next(p for p in profile['patches'] if p.get('symbol') == 'pp_turn')
++                    require(raw.read_bytes()[:8].hex() == hook['before'], 'Stock encoder prologue differs')
++                    return
+             if step == 'drum_callbacks':
+                 return cxx(str(generate_drum_callbacks(folder, machines)), obj)
+             if step == 'benchmark':
+@@ -1394,3 +1411,14 @@ def main(argv=None, command=None):
+         if created and args.out.exists():
+             shutil.rmtree(args.out)
+         return 1
++
++from . import print_player_profile
++SDK_UNITS += print_player_profile.UNITS
++UNIT_SERVICES.update(dict.fromkeys(print_player_profile.UNITS, 'print_player'))
++_print_player_configuration = configuration
++
++def configuration(entries=None, layout=None):
++    profile, machines, definitions = _print_player_configuration(entries, layout)
++    if any(e.id == 'print_player' for e in extensions_of(machines)):
++        print_player_profile.configure(profile, bool(by_kind(machines,'player')))
++    return profile, machines, definitions
+diff --git a/tooling/print_player_profile.py b/tooling/print_player_profile.py
+new file mode 100644
+index 0000000..e73233f
+--- /dev/null
++++ b/tooling/print_player_profile.py
+@@ -0,0 +1,30 @@
++"""Install authenticated OS 1.2.1 hooks for the selected Print Player extension."""
++from .pipeline import check_patch_boundaries, require
++
++SERVICE = 'print_player'
++UNITS = ('pp_device','pp_turn','pp_stock_bank','pp_delivery')
++
++def configure(profile, has_players):
++    profile['services'][SERVICE] = [SERVICE]
++    profile.setdefault('extension_private_services', {})[SERVICE] = SERVICE
++    sites = {int(p['address'], 16): p for p in profile['patches']}
++    def add(address, offset, before, symbol, call=True, shared=None):
++        existing = sites.get(address)
++        if existing:
++            require(shared and existing.get('symbol') == shared and existing['before'] == before,
++                    'Conflicting Print Player hook at ' + hex(address))
++            return
++        profile['patches'].append(dict(kind='hook', address=hex(address), file_offset=hex(offset),
++                                       length=len(bytes.fromhex(before)), before=before,
++                                       symbol=symbol, service=SERVICE, call=call))
++    add(0x8c0b5c0c,0xece48,'00e800006805a66f','pp_turn',False)
++    add(0x8d4dc526,0x113782,'00dea011c00e0000','pp_release_queue')
++    add(0x8d4dc5b2,0x11380e,'00dea011c00e0000','pp_clear_queue')
++    add(0x8d4dc4de,0x11373a,'00dea011c00e0000','pp_attack_queue',shared='sdk_hprobe_queue')
++    add(0x8d5214d8,0x158734,'ffe368ef','pp_finish_frame',shared='sdk_bar_finish_frame')
++    if not has_players:
++        for address in (0x8c0af13a,0x8c0af43e):
++            patch=sites[address]
++            require(patch['symbol']=='sdk_player_ui_type','Unexpected player-page owner')
++            patch.update(symbol='pp_stock_ui_type',service=SERVICE)
++    check_patch_boundaries(profile,len(profile['patches']))
+diff --git a/tooling/print_player_units.py b/tooling/print_player_units.py
+new file mode 100644
+index 0000000..fb652eb
+--- /dev/null
++++ b/tooling/print_player_units.py
+@@ -0,0 +1,66 @@
++"""Compose the selected Print Player service with the SDK units that own each event."""
++
++EDITS = {'players': [('    if (type < kStockTypes) return type;\n    return owned(type) ? kMaestro : kArpeggio;',
++              '    if (type >= kArpeggio && type < kStockTypes) return type;\n'
++              '    if (owned(type)) return kMaestro;\n'
++              '\n'
++              '    // Older prints could store type zero with the enable flag still set.\n'
++              '    // The Arpeggio editor requires a live Arpeggio object. Disable generation\n'
++              '    // before setting the type, then let the stock getter create the object.\n'
++              '    const u32 track = byte(kSelectedTrack);\n'
++              '    stock<void(u32, u32)>(0x8d5860a8)(track, 0);\n'
++              '    stock<void(u32, u32)>(0x8d5861f0)(track, kArpeggio);\n'
++              '    return stock<u32()>(kSelectedType)();')],
++ 'extension_stock': [('void sdk_extensions_key(const u32* event) {',
++                      'extern "C" bool pp_key(const u32*,bool) __asm__("pp_key");\n'
++                      'extern "C" bool pp_system_page() __asm__("pp_system_page");\n'
++                      'extern "C" void pp_forward(const u32*) __asm__("pp_forward");\n'
++                      'void sdk_extensions_key(const u32* event) {\n'
++                      '    const bool eligible = event[0]==1 && event[1] && byte(kInputEnabled) && '
++                      '!word(0x840a0528) &&\n'
++                      '        ((word(kScreen)==0 && byte(kSelectedTrack)<8) || pp_system_page()) && '
++                      'unmodified(event[0]);\n'
++                      '    if (!pp_key(event,eligible)) pp_forward(event);\n'
++                      '}\n'
++                      'void pp_forward(const u32* event) {'),
++                     ('stock<void(u32, u32)>(0x8d5986b8)(controller, elapsed);',
++                      'stock<void(u32, u32)>(0x8d5986b8)(controller, elapsed);\n    pp_update();'),
++                     ('stock<void(u32)>(0x8d591964)(controller);',
++                      'stock<void(u32)>(0x8d591964)(controller);\n    pp_stopped();'),
++                     ('void sdk_extensions_controller_update(u32 controller, u32 elapsed) {',
++                      'extern "C" void pp_update() __asm__("pp_update");\n'
++                      'extern "C" void pp_stopped() __asm__("pp_stopped");\n'
++                      'void sdk_extensions_controller_update(u32 controller, u32 elapsed) {')],
++ 'bar_controls_display': [('void sdk_bar_finish_frame(u32 mode) {',
++                           'extern "C" void pp_draw() __asm__("pp_draw");\nvoid sdk_bar_finish_frame(u32 mode) {'),
++                          ('    stock<void(u32)>(0x8d51f3a8)(mode);',
++                           '    pp_draw();\n    stock<void(u32)>(0x8d51f3a8)(mode);')],
++ 'hocket_probe': [('u32 sdk_hprobe_queue(void* queue,u32 type,const u8* p,u32 n,u32 flags,u32 src,u32 dst) {',
++                   'extern "C" bool pp_attack(const u8*,u32) __asm__("pp_attack");\n'
++                   'u32 sdk_hprobe_queue(void* queue,u32 type,const u8* p,u32 n,u32 flags,u32 src,u32 dst) {\n'
++                   '    if (type==0x98 && n==8 && pp_attack(p,n)) return 0;')],
++ 'drum_controls_stock': [('u32 sdk_sample_slice_send(u32 track, u32 key, u32 packed, u32 manual, u32 fifth) {',
++                          'extern "C" bool pp_attack(const unsigned char*,u32) __asm__("pp_attack");\n'
++                          'u32 sdk_sample_slice_send(u32 track, u32 key, u32 packed, u32 manual, u32 fifth) {'),
++                         ('    encode_source(payload + 8, slice_source);',
++                          '    encode_source(payload + 8, slice_source);\n'
++                          '    if (pp_attack(payload,kSlicePayload)) return 0;')],
++ 'bar_dense_probe': [(None,
++                      '\n'
++                      'extern "C" bool pp_bar_busy(const void*,unsigned) __asm__("pp_bar_busy");\n'
++                      'bool pp_bar_busy(const void* project,unsigned t) {\n'
++                      '    const auto* bank=find_bank(project);\n'
++                      '    return t>=8 || (bank && bank->tracks[t].owner!=nullptr);\n'
++                      '}\n')]}
++def source(platform, folder, unit):
++    text = (platform / (unit + '.cpp')).read_text()
++    for before, after in EDITS[unit]:
++        if before is None:
++            text += after
++        else:
++            if text.count(before) != 1:
++                raise ValueError('Incompatible SDK unit for Print Player: ' + unit)
++            text = text.replace(before, after)
++    result = folder / ('print_player_' + unit + '.cpp')
++    result.write_text(text)
++    return result
