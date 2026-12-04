@@ -30,6 +30,6 @@ Pass lengths range from ¼ to 16 bars. A printed copy holds up to **120 notes an
 
 ## Install from source
 
-This release targets **OP-XY OS 1.2.1**. Import **Print-Player-0.1.0.zip** as an extension source in TE Builder, select Print Player for your XY and build with the compatible SDK and your own stock OS image. The bundle includes the SDK integration. For an independent build on macOS, run **Verify-public-build.command** from this repository or follow the [build guide](docs/BUILDING.md). Use your usual device workflow after a verified build.
+This release targets **OP-XY OS 1.2.1**. Import **Print-Player-0.1.1.zip** as an extension source in TE Builder, select Print Player for your XY and build with the compatible SDK and your own stock OS image. The bundle includes the SDK integration. For an independent build on macOS, run **Verify-public-build.command** from this repository or follow the [build guide](docs/BUILDING.md). Use your usual device workflow after a verified build.
 
 The dev11 implementation passed on the OP-XY. The public SDK packaging has separate verification status in the [release notes](RELEASE.md).

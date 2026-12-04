@@ -6,7 +6,7 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--check', action='store_true')
 args=parser.parse_args()
-out=root/'release/Print-Player-0.1.0.zip'
+out=root/'release/Print-Player-0.1.1.zip'
 paths=sorted(p for p in root.rglob('*') if p.is_file()
              and not any(part.startswith('.') or part in ('__pycache__','release') for part in p.relative_to(root).parts)
              and p.suffix!='.pyc')

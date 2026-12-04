@@ -15,11 +15,11 @@ if choice.returncode:
 stock=Path(choice.stdout.rstrip('\n'))
 if hashlib.sha256(stock.read_bytes()).hexdigest()!='60358afdaa9b58ed40411602f6d5d4e1e3e02553ff2da7e25038e71dd002b52f':
     sys.exit('Select the original stock OS 1.2.1 image.')
-private=Path.home()/'Library/Application Support/OPXY-SDK/private/Print-Player'
-private.mkdir(parents=True,exist_ok=True)
-run=Path(tempfile.mkdtemp(prefix='public-0.1.0-',dir=private))
+runs = Path.home() / 'Developer/projects/Print-Player/runs'
+runs.mkdir(parents=True, exist_ok=True)
+run = Path(tempfile.mkdtemp(prefix='player-', dir=runs))
 print('Build folder:',run,flush=True)
-sdk=run/'open-xy'
+sdk=run/'sdk'
 subprocess.run(['git','clone','--no-checkout','https://github.com/etcetc000/open-xy.git',sdk],check=True)
 subprocess.run(['git','-C',sdk,'checkout','--detach',manifest['sdkCommit']],check=True)
 for tool in ('prepare_sdk.py','check.py'):

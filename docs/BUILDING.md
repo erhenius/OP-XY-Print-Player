@@ -2,7 +2,7 @@
 
 The TE Builder source is the repository root. The public bundle targets Open-XY SDK API 1.17 at commit `ca122f4062f08f13a3023904620a4c35ff9b4a45`. Its manifest lists both integration patches with their SHA-256 digests. The catalog descriptor lives in `extension/print_player`. An upstream catalog build needs the SDK service as well as that descriptor.
 
-On an Apple silicon Mac with Python 3.12 and the Xcode Command Line Tools installed, double-click **Verify-public-build.command** in the source folder. Select your stock OS 1.2.1 image when prompted. The launcher creates a fresh build folder, fetches the pinned public SDK, applies the integration and runs the host checks. It uses an installed matching TE Builder toolchain or the SDK’s reviewed download. The SDK builds and independently reconstructs the candidate. A successful run reveals its package in Finder.
+On an Apple silicon Mac with Python 3.12 and the Xcode Command Line Tools installed, double-click **Verify-public-build.command** in the source folder. Select your stock OS 1.2.1 image when prompted. The launcher creates a fresh run in `~/Developer/projects/Print-Player/runs/player-*/` with the SDK in `sdk/` and the verified output in `package/`. It fetches the pinned public SDK, applies the integration and runs the host checks. It uses an installed matching TE Builder toolchain or the SDK’s reviewed download. The SDK builds and independently reconstructs the candidate. A successful run reveals its package in Finder.
 
 ### Run the checks separately
 

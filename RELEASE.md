@@ -1,6 +1,6 @@
-# Print Player 0.1.0
+# Print Player 0.1.1
 
-First public source package for OP-XY OS 1.2.1, promoting the device-tested dev11 implementation.
+Packaging update restoring the established Mac build folder, `~/Developer/projects/Print-Player/runs/player-*/package`. This release targets OP-XY OS 1.2.1, promoting the device-tested dev11 implementation.
 
 - Freeze a complete pass across up to eight instrument tracks and audition any selection.
 - Snap the first onset to a sixteenth and rotate the whole take while preserving the groove.

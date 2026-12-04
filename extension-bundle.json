@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "print_player",
   "name": "Print Player",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "sdk": "1.17",
   "sdkCommit": "ca122f4062f08f13a3023904620a4c35ff9b4a45",
   "extension": "extension/print_player",
