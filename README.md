@@ -10,6 +10,12 @@ Turn a moving player phrase into editable pattern notes. Let an arpeggio or a mu
 
 **SDK 1.42 collection build.** The Open-XY 0.0.8 collection for OP-XY OS 1.2.1 includes Print Player through the `pp_probe.cpp` platform integration. A fresh build reproduced the baseline firmware digest. For a standalone build, use this repository’s documented SDK requirements. [Collection build and verification](https://github.com/erhenius/OP-XY-Mic-Trigger/blob/c6eddfa88a5ca1095d13f3c20a773ff55aa68e36/docs/BUILDING.md#sdk-142-collection-build)
 
+## SDK 1.45 source candidate
+
+Use the [build guide](docs/BUILDING.md) to prepare the standalone extension. Capture, editing, paired key releases, undo, playback, service selection and source compilation passed the host checks.
+
+The [Open-XY 0.0.8.2 source](https://github.com/etcetc000/open-xy/tree/v0.0.8.2) is pinned at `a87ae166`. Native firmware and hardware checks remain pending for this revision. Earlier release ZIPs retain their original SDK requirements.
+
 ## Your first print
 
 1. On an instrument track, play a pattern with Record off. Let one complete pass finish. The default is two bars.

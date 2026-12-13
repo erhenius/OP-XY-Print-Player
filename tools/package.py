@@ -6,7 +6,7 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--check', action='store_true')
 args=parser.parse_args()
-out=root/'release/Print-Player-0.1.1.zip'
+out=root/'release/Print-Player-0.1.1-SDK1.45.zip'
 paths=sorted(p for p in root.rglob('*') if p.is_file()
              and not any(part.startswith('.') or part in ('__pycache__','release') for part in p.relative_to(root).parts)
              and p.suffix!='.pyc')
@@ -25,7 +25,7 @@ else:
             entry.create_system=3
             entry.external_attr=(0o100755 if path.suffix=='.command' else 0o100644)<<16
             z.writestr(entry,path.read_bytes(),compress_type=ZIP_DEFLATED)
-sums=out.with_name('SHA256SUMS')
+sums=out.with_suffix('.sha256')
 line=hashlib.sha256(out.read_bytes()).hexdigest()+'  '+out.name+'\n'
 if args.check:
     if sums.read_text()!=line: raise SystemExit('Release checksum differs')

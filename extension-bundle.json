@@ -3,8 +3,8 @@
   "id": "print_player",
   "name": "Print Player",
   "version": "0.1.1",
-  "sdk": "1.17",
-  "sdkCommit": "ca122f4062f08f13a3023904620a4c35ff9b4a45",
+  "sdk": "1.45",
+  "sdkCommit": "a87ae1662429d27744a6ec8d82a89a70ff5445ff",
   "extension": "extension/print_player",
   "measurementRequiresStock": false,
   "claims": [
@@ -16,12 +16,8 @@
   ],
   "patches": [
     {
-      "path": "integration/extension-only-collection.patch",
-      "sha256": "c8c09e189ffb04b8c93fa7fd7207ebb61eebaf0883849881bbae26ff4d5cdee9"
-    },
-    {
       "path": "integration/print-player.patch",
-      "sha256": "034a12c786de4306dec2ba0296c30ae976cdaeddaa999c75cabc7b1c51b39878"
+      "sha256": "ed8d07f411445a7634e593e7c143b3ca7a994f47a519544d666a5982f0c85799"
     }
   ]
 }
