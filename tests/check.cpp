@@ -1,6 +1,7 @@
 #include "pp_writer.hpp"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 using namespace pp;
 namespace {
 struct Editor {
@@ -41,6 +42,16 @@ struct Audio{
 };
 }
 int main(){
+    static_assert(sizeof(writer)<20000, "Pattern snapshots must stay compact");
+    Record fixture{};
+    for(unsigned i=0;i<RecordBytes;++i)fixture.b[i]=i%251;
+    Stamp stamp;
+    stamp.capture(fixture);
+    const U expected[]={0x5559b6edu,0x50c1e5e2u,0x723e570du,0x3d36ffb4u,0xab635f95u,0xb4ee7701u,0x43eb7009u,0x5f68bdfdu};
+    assert(!differs(stamp.h,expected,32) && stamp.matches(fixture));
+    for(unsigned index: {0u,63u,64u,NotesOffset,RecordBytes-1}){
+        fixture.b[index]^=1;assert(!stamp.matches(fixture));fixture.b[index]^=1;
+    }
     // The earliest selected onset anchors both tracks, including chords and
     // off-grid notes. A wrapped tail remains a single stock note.
     static Pass groove{},moved{};

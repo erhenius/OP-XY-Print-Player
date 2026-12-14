@@ -8,13 +8,17 @@ Turn a moving player phrase into editable pattern notes. Let an arpeggio or a mu
 
 **[Illustrated manual (PDF)](docs/Print-Player-Manual.pdf)** · **[Release notes](RELEASE.md)** · **[Build and verification](docs/BUILDING.md)**
 
-**SDK 1.42 collection build.** The Open-XY 0.0.8 collection for OP-XY OS 1.2.1 includes Print Player through the `pp_probe.cpp` platform integration. A fresh build reproduced the baseline firmware digest. For a standalone build, use this repository’s documented SDK requirements. [Collection build and verification](https://github.com/erhenius/OP-XY-Mic-Trigger/blob/c6eddfa88a5ca1095d13f3c20a773ff55aa68e36/docs/BUILDING.md#sdk-142-collection-build)
+**Earlier SDK 1.42 collection.** The Open-XY 0.0.8 collection for OP-XY OS 1.2.1 includes Print Player through the `pp_probe.cpp` platform integration. A fresh build reproduced the baseline firmware digest. For a standalone build, use this repository’s documented SDK requirements. [Collection build and verification](https://github.com/erhenius/OP-XY-Mic-Trigger/blob/c6eddfa88a5ca1095d13f3c20a773ff55aa68e36/docs/BUILDING.md#sdk-142-collection-build)
 
-## SDK 1.45 source candidate
+## SDK 1.46 source
+
+**[Download the SDK 1.46 source ZIP](https://github.com/erhenius/OP-XY-Print-Player/raw/refs/heads/main/release/Print-Player-0.1.1-SDK1.46.zip)** · [Open-XY v0.0.8.5](https://github.com/etcetc000/open-xy/tree/v0.0.8.5) · OP-XY OS 1.2.1
+
+The host checks passed. The Linux Blackfin development build matched a fresh rebuild. Hardware testing is pending. This package contains source code. Supply your own stock OS for the build.
+
+Print Player now checks a BLAKE2s-256 fingerprint of each pattern before publishing changes or undoing a print. This frees about 335 KiB of static storage. Check operation timing on the instrument.
 
 Use the [build guide](docs/BUILDING.md) to prepare the standalone extension. Capture, editing, paired key releases, undo, playback, service selection and source compilation passed the host checks.
-
-The [Open-XY 0.0.8.2 source](https://github.com/etcetc000/open-xy/tree/v0.0.8.2) is pinned at `a87ae166`. Native firmware and hardware checks remain pending for this revision. Earlier release ZIPs retain their original SDK requirements.
 
 ## Your first print
 
@@ -38,6 +42,6 @@ Pass lengths range from ¼ to 16 bars. A printed copy holds up to **120 notes an
 
 ## Install from source
 
-This release targets **OP-XY OS 1.2.1**. Import **Print-Player-0.1.1.zip** as an extension source in TE Builder, select Print Player for your XY and build with the compatible SDK and your own stock OS image. The bundle includes the SDK integration. For an independent build on macOS, run **Verify-public-build.command** from this repository or follow the [build guide](docs/BUILDING.md). Use your usual device workflow after a verified build.
+This release targets **OP-XY OS 1.2.1**. Import **Print-Player-0.1.1-SDK1.46.zip** as an extension source in TE Builder, select Print Player for your XY and build with the compatible SDK and your own stock OS image. The bundle includes the SDK integration. For an independent build on macOS, run **Verify-public-build.command** from this repository or follow the [build guide](docs/BUILDING.md). Use your usual device workflow after a verified build.
 
 The dev11 implementation passed on the OP-XY. The public SDK packaging has separate verification status in the [release notes](RELEASE.md).

@@ -45,8 +45,61 @@ inline bool encode(const Lane& l,U span,const View& v, notes::Container& output,
     }
     return true;
 }
+// The GUI checks for edits when a take is pinned, printed and undone.
+// Keep full-record BLAKE2s-256 digests, not sixteen complete pattern copies.
+// RFC 7693, section 3. Fixed-size, unsalted, unkeyed input < 2^32 bytes.
+struct Stamp {
+    U h[8];
+
+    static U ror(U x, unsigned n) { return (x>>n) | (x<<(32-n)); }
+    static void mix(U& a,U& b,U& c,U& d,U x,U y) {
+        a+=b+x; d=ror(d^a,16); c+=d; b=ror(b^c,12);
+        a+=b+y; d=ror(d^a,8);  c+=d; b=ror(b^c,7);
+    }
+    void capture(const Record& input) {
+        static const U iv[8]={0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
+                              0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u};
+        static const unsigned char order[10][16]={
+            {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+            {14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3},
+            {11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4},
+            {7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8},
+            {9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13},
+            {2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9},
+            {12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11},
+            {13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10},
+            {6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5},
+            {10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0}
+        };
+        for(unsigned j=0;j<8;++j)h[j]=iv[j];
+        h[0]^=0x01010020u;
+        for(unsigned offset=0;offset<RecordBytes;offset+=64){
+            const unsigned n=RecordBytes-offset<64?RecordBytes-offset:64;
+            U v[16],m[16]={};
+            for(unsigned j=0;j<n;++j)m[j/4]|=U(input.b[offset+j])<<(8*(j%4));
+            for(unsigned j=0;j<8;++j){v[j]=h[j];v[j+8]=iv[j];}
+            v[12]^=offset+n;
+            if(offset+n==RecordBytes)v[14]=~v[14];
+            for(unsigned r=0;r<10;++r){
+                const unsigned char* s=order[r];
+                for(unsigned j=0;j<4;++j)
+                    mix(v[j],v[j+4],v[j+8],v[j+12],m[s[2*j]],m[s[2*j+1]]);
+                for(unsigned j=0;j<4;++j)
+                    mix(v[j],v[4+(j+1)%4],v[8+(j+2)%4],v[12+(j+3)%4],m[s[8+2*j]],m[s[9+2*j]]);
+            }
+            for(unsigned j=0;j<8;++j)h[j]^=v[j]^v[j+8];
+        }
+    }
+    bool matches(const Record& input) const {
+        Stamp current;
+        current.capture(input);
+        return !differs(h,current.h,sizeof h);
+    }
+};
+static_assert(sizeof(Stamp)==32,"Unexpected record digest width");
+
 template<class Editor> struct Writer {
-    Record sources[Tracks], copies[Tracks];
+    Stamp sources[Tracks], copies[Tracks];
     notes::Container staged[Tracks];
     Scene before,after,undo_before;
     U counts[Tracks], steps[Tracks], pinned, undo_mask;
@@ -63,7 +116,7 @@ template<class Editor> struct Writer {
             notes::Container check;
             __builtin_memcpy(&check,src.b+NotesOffset,sizeof check);
             if(!notes::clearable(check))continue;
-            counts[t]=*v.count;sources[t]=src;pinned|=1u<<t;
+            counts[t]=*v.count;sources[t].capture(src);pinned|=1u<<t;
         }
     }
     const char* write(Editor& e,const Pass* pass,unsigned mask) {
@@ -77,7 +130,7 @@ template<class Editor> struct Writer {
         for(unsigned t=0;t<Tracks;++t) if(mask&(1u<<t)){
             auto& v=views[t];const unsigned slot=now.rows[t];
             if(!e.track(t,now,v) || !valid(v,slot) || *v.count!=counts[t] ||
-               differs(&sources[t],v.records+slot,RecordBytes))return "Pattern changed";
+               !sources[t].matches(v.records[slot]))return "Pattern changed";
             for(unsigned i=0;i<pass->lanes[t].count;++i) {
                 unsigned k=pass->lanes[t].notes[i].gate.key;
                 if(!e.pitch_identity(t,k))return "Track transpose active";
@@ -91,7 +144,11 @@ template<class Editor> struct Writer {
         undo_before=now;
         for(unsigned t=0;t<Tracks;++t) if(mask&(1u<<t)){
             auto& record=views[t].records[counts[t]];
-            record=sources[t];record.b[0]=steps[t];record.b[0x14]&=~8u;
+            record=views[t].records[before.rows[t]];
+            // Recheck the hidden copy before editing it. No count or scene
+            // has been published if a source changed during this transaction.
+            if(!sources[t].matches(record))return "Pattern changed";
+            record.b[0]=steps[t];record.b[0x14]&=~8u;
             // Stock stores player enable at +0x30 and the editor's player type
             // at +0x34. Bypass the generator while keeping its page and settings.
             record.b[0x30]=0;
@@ -102,7 +159,7 @@ template<class Editor> struct Writer {
         for(unsigned t=0;t<Tracks;++t) if(mask&(1u<<t))++*views[t].count;
         e.sync_writes();
         e.publish(now.rows,mask);
-        for(unsigned t=0;t<Tracks;++t)if(mask&(1u<<t))copies[t]=views[t].records[counts[t]];
+        for(unsigned t=0;t<Tracks;++t)if(mask&(1u<<t))copies[t].capture(views[t].records[counts[t]]);
         undo_mask=e.scene(after)?mask:0;pinned=0;
         return nullptr;
     }
@@ -112,7 +169,7 @@ template<class Editor> struct Writer {
         for(unsigned t=0;t<Tracks;++t)if(undo_mask&(1u<<t)){
             auto& v=views[t];const unsigned slot=now.rows[t];
             if(!e.track(t,now,v) || !valid(v,slot) || *v.count!=slot+1 ||
-               e.other_ref(now,t,slot) || differs(&copies[t],v.records+slot,RecordBytes))return false;
+               e.other_ref(now,t,slot) || !copies[t].matches(v.records[slot]))return false;
         }
         e.publish(undo_before.rows,undo_mask);
         for(unsigned t=0;t<Tracks;++t)if(undo_mask&(1u<<t))--*views[t].count;

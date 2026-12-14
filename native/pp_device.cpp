@@ -46,7 +46,7 @@ struct Editor {
 };
 using Queue=U(void*,U,const u8*,U,U,U,U);
 struct Audio {
-    void send(U type,const u8* b,U n){stock<Queue>(0x11a00ec0)(at<void>(0x841460b4),type,b,n,0,255,255);}
+    void send(U type,const u8* b,U n){stock_whole<Queue,0x11a00ec0>()(at<void>(0x841460b4),type,b,n,0,255,255);}
     void on(unsigned t,Gate g){u8 b[8]={u8(t),g.key,0,0,0,0,g.manual,g.fifth};copy(b+2,&g.packed,4);send(0x98,b,8);}
     void off(unsigned t,unsigned key,u8 tag){u8 b[3]={u8(t),u8(key),tag};send(0x99,b,3);}
     void clear(unsigned t){u8 track=u8(t);send(0xa7,&track,1);}
@@ -241,14 +241,14 @@ U pp_release_queue(void* q,U type,const u8* p,U n,U flags,U src,U dst){
         sync();physical[p[0]][p[1]].held=false;history.release(p[0],p[1],p[2]);
         if(preview.playing&&(preview.tracks&(1u<<p[0])))return 0;
     }
-    return stock<Queue>(0x11a00ec0)(q,type,p,n,flags,src,dst);
+    return stock_whole<Queue,0x11a00ec0>()(q,type,p,n,flags,src,dst);
 }
 U pp_clear_queue(void* q,U type,const u8* p,U n,U flags,U src,U dst){
     if(ready&&type==0xa7&&n==1&&p&&p[0]<8){
         sync();for(unsigned k=0;k<128;++k){physical[p[0]][k].held=false;history.release(p[0],k);}
         if(preview.playing && (preview.tracks&(1u<<p[0])))stop_audition(true);
     }
-    return stock<Queue>(0x11a00ec0)(q,type,p,n,flags,src,dst);
+    return stock_whole<Queue,0x11a00ec0>()(q,type,p,n,flags,src,dst);
 }
 void pp_stopped(){if(ready){sync();stop_audition(false);__builtin_memset(physical,0,sizeof physical);}}
 void pp_update(){
