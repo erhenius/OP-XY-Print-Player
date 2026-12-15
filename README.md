@@ -14,7 +14,9 @@ Turn a moving player phrase into editable pattern notes. Let an arpeggio or a mu
 
 **[Download the SDK 1.46 source ZIP](https://github.com/erhenius/OP-XY-Print-Player/raw/refs/heads/main/release/Print-Player-0.1.1-SDK1.46.zip)** · [Open-XY v0.0.8.5](https://github.com/etcetc000/open-xy/tree/v0.0.8.5) · OP-XY OS 1.2.1
 
-The host checks passed. The Linux Blackfin development build matched a fresh rebuild. Hardware testing is pending. This package contains source code. Supply your own stock OS for the build.
+**OP-XY hardware pass · 15 December 2026.** Print Player continued to work after the shared encoder registration was restored for Mic Trigger in the combined SDK 1.46 build.
+
+The standalone source package passed the host checks and a reproducible Linux Blackfin development build. A separate device test of the standalone package is still pending. Supply your own stock OS for the build.
 
 Print Player now checks a BLAKE2s-256 fingerprint of each pattern before publishing changes or undoing a print. This frees about 335 KiB of static storage. Check operation timing on the instrument.
 
