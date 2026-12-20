@@ -28,4 +28,4 @@ On 15 December 2026, Print Player and Mic Trigger passed a combined hardware ret
 
 The SDK service owns post-player packet capture, audition output, a frame callback, controller input, pattern publication and stock player-page recovery. The standalone SDK has stock note delivery and no BAR overflow bank. The integration also contains adapters for recognized Hocket and Bar Controls units. The dev11 hardware pass used these two features in a composed development SDK. Compatibility of independently released patch bundles depends on their SDK revisions, their hook claims and their composition order. The SDK 1.46 standalone development build matched its fresh rebuild. Its separate on-device test is still open.
 
-To regenerate the illustrations, run `python3 tools/render_gifs.py` with Pillow and a C++11 compiler. The demo uses the production drawing code, its bitmap font and the capture timing engine.
+To regenerate the illustrations, run `python3 tools/render_gifs.py` with Pillow and a C++17 compiler. The demo uses the production drawing code, its bitmap font and the capture timing engine.

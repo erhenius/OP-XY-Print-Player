@@ -20,7 +20,7 @@ subprocess.run([sys.executable,sdk/'sdk.py','test','--extension',extension],chec
 with tempfile.TemporaryDirectory() as td:
     for source in ('check','device'):
         executable=Path(td)/source
-        subprocess.run([os.environ.get('CXX','c++'),'-std=c++11','-Wall','-Werror',
+        subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-Wall','-Werror',
                         '-I'+str(root/'tests/fake'),'-I'+str(root/'native'),'-I'+str(sdk/'sdk/include'),
                         '-I'+str(platform),root/'tests'/(source+'.cpp'),'-o',executable],check=True)
         subprocess.run([executable],check=True)
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as td:
     generated = [print_player_units.source(platform, Path(td), unit)
                  for unit in ('extension_stock', 'drum_controls_stock', 'players')]
     native_units = [platform / (name + '.cpp') for name in ('pp_device', 'pp_delivery', 'pp_stock_bank')]
-    subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++11', '-fsyntax-only',
+    subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-fsyntax-only',
                     '-D__builtin_bfin_ssync()=((void)0)', '-I' + str(sdk / 'sdk/include'),
                     '-I' + str(platform), *generated, *native_units], check=True)
 print('PASS: capture, writer, undo, audition, shifted notes, UI routing and SDK service selection')

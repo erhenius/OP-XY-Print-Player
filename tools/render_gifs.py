@@ -22,7 +22,7 @@ def gif(name,frames,times):
                    loop=0,disposal=2,optimize=False)
 with tempfile.TemporaryDirectory() as td:
     exe=Path(td)/'panel'
-    subprocess.run(['c++','-std=c++11','-O2',root/'tools/render_panel.cpp','-o',exe],check=True)
+    subprocess.run(['c++','-std=c++17','-O2',root/'tools/render_panel.cpp','-o',exe],check=True)
     views=[(0,0,'Choose the tracks','K1 or M1 cycles through Current, All and Selected.'),
            (1,0,'All eight tracks','All includes every instrument destination in the frozen take.'),
            (2,0,'Select just T3 and T4','In Selected, press the numbered track keys to include them.'),
