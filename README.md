@@ -1,5 +1,17 @@
 # Print Player for OP-XY
 
+## SDK 2 development on main
+
+[Open-XY SDK 2 · 387f6132](https://github.com/etcetc000/open-xy/commit/387f61321ff725949a370529003f1bffd57339d8) · [SDK 1.46 source](https://github.com/erhenius/OP-XY-Print-Player/tree/ddbe0c6e9c6daf862848ccf486049dae3ea9288a)
+
+The host test covers note-grid alignment. Live capture, audition and writing notes into a pattern require the matching device integration. The check uses only the companion headers in a temporary SDK copy. The existing standalone firmware package stays on SDK 1.46.
+
+With the pinned SDK in a sibling folder named `open-xy`, run this check from the repository root.
+
+```sh
+python3.12 -IB tools/check_sdk2.py ../open-xy
+```
+
 Turn a moving player phrase into editable pattern notes. Let an arpeggio or a multi-track handoff run, hold **TEMPO** to freeze a complete pass, and audition it. Print Player writes the timing and velocity you heard into new instrument patterns. The original patterns remain available.
 
 ![K2 aligns the first hit of a two-track groove and moves its delayed answer across the loop boundary.](docs/print-player-shift.gif)
@@ -10,9 +22,9 @@ Turn a moving player phrase into editable pattern notes. Let an arpeggio or a mu
 
 **Earlier SDK 1.42 collection.** The Open-XY 0.0.8 collection for OP-XY OS 1.2.1 includes Print Player through the `pp_probe.cpp` platform integration. A fresh build reproduced the baseline firmware digest. For a standalone build, use this repository’s documented SDK requirements. [Collection build and verification](https://github.com/erhenius/OP-XY-Mic-Trigger/blob/c6eddfa88a5ca1095d13f3c20a773ff55aa68e36/docs/BUILDING.md#sdk-142-collection-build)
 
-## SDK 1.46 source
+## Legacy SDK 1.46 source
 
-**[Download the SDK 1.46 source ZIP](https://github.com/erhenius/OP-XY-Print-Player/raw/refs/heads/main/release/Print-Player-0.1.1-SDK1.46.zip)** · [Open-XY v0.0.8.5](https://github.com/etcetc000/open-xy/tree/v0.0.8.5) · OP-XY OS 1.2.1
+**[Download the SDK 1.46 source ZIP](https://github.com/erhenius/OP-XY-Print-Player/raw/ddbe0c6e9c6daf862848ccf486049dae3ea9288a/release/Print-Player-0.1.1-SDK1.46.zip)** · [Open-XY v0.0.8.5](https://github.com/etcetc000/open-xy/tree/v0.0.8.5) · OP-XY OS 1.2.1
 
 **OP-XY hardware pass · 15 December 2026.** Print Player continued to work after the shared encoder registration was restored for Mic Trigger in the combined SDK 1.46 build.
 
