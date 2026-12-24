@@ -6,6 +6,8 @@
 
 The host test covers note-grid alignment. Live capture, audition and writing notes into a pattern require the matching device integration. The check uses only the companion headers in a temporary SDK copy. The existing standalone firmware package stays on SDK 1.46.
 
+This repository tracks Print Player as an independent extension. Morph R31 integrates its capture, audition and pattern writing under a long press of Tempo. [R31 controls](https://github.com/erhenius/OP-XY-MORPH/blob/main/docs/QUICK_REFERENCE.md#4-print-player) · [Build Morph with this feature](https://github.com/erhenius/OP-XY-MORPH/blob/main/docs/INSTALLATION.md#build-a-local-reference-package).
+
 With the pinned SDK in a sibling folder named `open-xy`, run this check from the repository root.
 
 ```sh
